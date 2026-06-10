@@ -1,0 +1,43 @@
+[build-system]
+requires = ['hatchling']
+build-backend = 'hatchling.build'
+
+[project]
+name = 'inspyre-splash'
+version = '0.1.0'
+description = 'A small PySide6 splash screen composer with layered images and animated typography.'
+readme = 'README.md'
+requires-python = '>=3.11,<3.15'
+license = { text = 'MIT' }
+authors = [
+  { name = 'Taylor B. | Inspyre-Softworks' },
+]
+keywords = ['pyside6', 'splash-screen', 'desktop', 'animation']
+classifiers = [
+  'Development Status :: 3 - Alpha',
+  'Intended Audience :: Developers',
+  'License :: OSI Approved :: MIT License',
+  'Programming Language :: Python :: 3',
+  'Programming Language :: Python :: 3.11',
+  'Programming Language :: Python :: 3.12',
+  'Topic :: Software Development :: User Interfaces',
+]
+dependencies = [
+  'Pillow>=10',
+  'PySide6>=6.6',
+]
+
+[project.urls]
+Homepage = 'https://github.com/Inspyre-Softworks/inspyre-splash'
+
+[tool.hatch.build.targets.wheel]
+packages = ['src/inspyre_splash']
+
+
+[dependency-groups]
+dev = [
+    "ipython (>=9.14.1,<10.0.0)",
+    "prompt-toolkit (>=3.0.52,<4.0.0)",
+    "ptipython (>=1.0.1,<2.0.0)",
+    "jupyterlab (>=4.5.8,<5.0.0)"
+]
