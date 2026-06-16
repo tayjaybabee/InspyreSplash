@@ -8,7 +8,8 @@ version = '0.1.0'
 description = 'A small PySide6 splash screen composer with layered images and animated typography.'
 readme = 'README.md'
 requires-python = '>=3.11,<3.15'
-license = { text = 'MIT' }
+license = 'MIT'
+license-files = ['LICENSE']
 authors = [
   { name = 'Taylor B. | Inspyre-Softworks' },
 ]
@@ -16,7 +17,6 @@ keywords = ['pyside6', 'splash-screen', 'desktop', 'animation']
 classifiers = [
   'Development Status :: 3 - Alpha',
   'Intended Audience :: Developers',
-  'License :: OSI Approved :: MIT License',
   'Programming Language :: Python :: 3',
   'Programming Language :: Python :: 3.11',
   'Programming Language :: Python :: 3.12',
@@ -40,4 +40,9 @@ dev = [
     "prompt-toolkit (>=3.0.52,<4.0.0)",
     "ptipython (>=1.0.1,<2.0.0)",
     "jupyterlab (>=4.5.8,<5.0.0)"
+]
+docs = [
+    "myst-parser (>=3.0,<5.0)",
+    "sphinx (>=7.4,<9.0)",
+    "sphinx-rtd-theme (>=2,<4)"
 ]

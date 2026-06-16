@@ -1,20 +1,52 @@
-# inspyre-splash
+# InspyreSplash
 
-`inspyre-splash` is a small PySide6-powered splash screen composer for Python desktop apps.
-It builds transparent, frameless splash windows from ordered layers: static images,
-animated images decoded by Pillow, and animated typography.
+[![Documentation Status](https://readthedocs.org/projects/inspyre-splash/badge/?version=latest)](https://inspyre-splash.readthedocs.io/en/latest/?badge=latest)
+[![PyPI version](https://img.shields.io/pypi/v/inspyre-splash.svg)](https://pypi.org/project/inspyre-splash/)
+[![Python versions](https://img.shields.io/pypi/pyversions/inspyre-splash.svg)](https://pypi.org/project/inspyre-splash/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+`inspyre-splash` is a small PySide6-powered splash screen composer for Python desktop apps. It builds transparent, frameless splash windows from ordered layers: static images, animated images decoded by Pillow, and animated typography.
 
 Author: Taylor B. | Inspyre-Softworks
 
-This is an MVP. It intentionally avoids progress bars, themes, audio, video, Lottie,
-and other extras so the public API stays practical.
+This is an MVP. It intentionally avoids progress bars, themes, audio, video, Lottie, and other extras so the public API stays practical.
+
+## Features
+
+- Transparent, frameless PySide6 splash windows.
+- Ordered layers where earlier layers render behind later layers.
+- Static PNG/JPEG/WebP image layers backed by `QPixmap`.
+- Animated WebP, GIF, and APNG layers decoded through Pillow.
+- Text sequence layers with built-in `FadeIn`, `FlyIn`, `Typewriter`, `WipeIn`, and `ExplodeIn` effects.
+- Optional text backgrounds, opacity, shadows, custom fonts, absolute positioning, and loop control.
+- Blocking `run_until()` startup work for app launch flows.
+- Non-blocking `start_until()` startup work for IPython, ptipython, notebooks, and other interactive prompts.
+- Cooperative cancellation through `SplashTask.cancel()` and caller-owned `threading.Event` objects.
+- Headless-friendly tests with `QT_QPA_PLATFORM=offscreen`.
+
+## Documentation
+
+The full Sphinx documentation is configured for Read the Docs and lives under `docs/`.
+
+```powershell
+poetry install --with docs --no-interaction
+poetry run sphinx-build -W -b html docs docs/_build/local-html
+```
+
+Read the Docs builds from `docs/conf.py` using `.readthedocs.yaml`.
 
 ## Install
 
 From the project root:
 
-```bash
-pip install -e .
+```powershell
+poetry install
+```
+
+For an editable pip install:
+
+```powershell
+python -m pip install -e .
 ```
 
 ## Basic Example
@@ -39,8 +71,7 @@ splash.show()
 splash.run()
 ```
 
-The splash can also be used as a context manager. Exiting the block stops all
-layers and closes the splash widget:
+The splash can also be used as a context manager. Exiting the block stops all layers and closes the splash widget:
 
 ```python
 with Splash(width=700, height=700) as splash:
@@ -50,13 +81,10 @@ with Splash(width=700, height=700) as splash:
     splash.run()
 ```
 
-For startup work, use `run_until()`. It runs your callable while the splash is
-active, keeps Qt's event loop alive for animations, then closes the splash when
-the callable returns:
+For startup work, use `run_until()`. It runs your callable while the splash is active, keeps Qt's event loop alive for animations, then closes the splash when the callable returns:
 
 ```python
 def load_application():
-    # Import modules, load settings, build services, or create your main window.
     return build_main_window()
 
 
@@ -67,11 +95,7 @@ with Splash(width=700, height=700) as splash:
     splash.run()
 ```
 
-For an interactive prompt, notebook, or `ptipython` session where you want the
-prompt back immediately, use `start_until()` instead. It shows the splash, starts
-your callable on a worker thread, and returns a `SplashTask` handle. In IPython,
-enable Qt integration first so Qt can keep processing window events while the
-prompt remains live:
+For an interactive prompt, notebook, or `ptipython` session where you want the prompt back immediately, use `start_until()` instead. It shows the splash, starts your callable on a worker thread, and returns a `SplashTask` handle.
 
 ```python
 %gui qt
@@ -84,11 +108,7 @@ splash.add_layer(text_sequence)
 task = splash.start_until(__load__, 5, cancel_kwarg='cancel_event')
 ```
 
-`start_until()` does not use the `Splash` context manager because leaving a
-`with Splash(...)` block closes the splash. Keep `splash` and `task` assigned
-until the work is done. It also shows the splash by default, so do not call
-`splash.show()` or `splash.run()` after `start_until()`. Calling `splash.run()`
-is the blocking path.
+`start_until()` does not use the `Splash` context manager because leaving a `with Splash(...)` block closes the splash. Keep `splash` and `task` assigned until the work is done. It also shows the splash by default, so do not call `splash.show()` or `splash.run()` after `start_until()`.
 
 To cancel from the prompt, call:
 
@@ -96,8 +116,7 @@ To cancel from the prompt, call:
 task.cancel()
 ```
 
-Cancellation is cooperative: the worker callable must accept and check the
-injected `cancel_event` to stop its own Python work:
+Cancellation is cooperative: the worker callable must accept and check the injected `cancel_event` to stop its own Python work:
 
 ```python
 def __load__(temporal_pad: int, cancel_event):
@@ -116,8 +135,7 @@ task.result()
 task.exception()
 ```
 
-If you prefer to own the event yourself, pass it to your worker and then either
-set it directly or call `task.cancel()`:
+If you prefer to own the event yourself, pass it to your worker and then either set it directly or call `task.cancel()`:
 
 ```python
 event = Event()
@@ -128,13 +146,9 @@ event.set()
 task.cancel()
 ```
 
-`splash.run()` blocks while Qt's event loop is active. If you manage your own
-callbacks, use `splash.stop()` or `splash.exit()` when the work is done and you
-want `run()` to return. `stop()` is safe to call from a worker thread because it
-queues the shutdown back onto Qt's thread.
+`splash.run()` blocks while Qt's event loop is active. If you manage your own callbacks, use `splash.stop()` or `splash.exit()` when the work is done and you want `run()` to return. `stop()` is safe to call from a worker thread because it queues the shutdown back onto Qt's thread.
 
-For synchronous code inside a `with Splash(...)` block, use `splash.leave()` to
-close the splash and leave the context immediately:
+For synchronous code inside a `with Splash(...)` block, use `splash.leave()` to close the splash and leave the context immediately:
 
 ```python
 with Splash(width=700, height=700) as splash:
@@ -146,9 +160,7 @@ with Splash(width=700, height=700) as splash:
     splash.run()
 ```
 
-Use `leave()` from normal Python control flow. Use `exit()` from Qt callbacks,
-because exceptions raised inside Qt callbacks do not reliably unwind the Python
-context manager.
+Use `leave()` from normal Python control flow. Use `exit()` from Qt callbacks, because exceptions raised inside Qt callbacks do not reliably unwind the Python context manager.
 
 ## Layered Typography Example
 
@@ -203,31 +215,29 @@ splash.show()
 splash.run()
 ```
 
+## Development
+
+Use Poetry for contributor and AI-helper workflows:
+
+```powershell
+poetry install --with dev --no-interaction
+$env:QT_QPA_PLATFORM = 'offscreen'
+poetry run python -m unittest discover -s tests
+poetry run python -m compileall src tests examples docs
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full contributor workflow.
+
 ## Notes
 
-Animated WebP, GIF, and APNG files are decoded through Pillow with `ImageSequence`.
-Per-frame durations are respected when Pillow exposes them.
+Animated WebP, GIF, and APNG files are decoded through Pillow with `ImageSequence`. Per-frame durations are respected when Pillow exposes them.
 
-Layer order is simple: earlier layers are behind later layers. Add a static
-transparent PNG first, then an animated WebP, then text if the text should render
-above the images.
+Layer order is simple: earlier layers are behind later layers. Add a static transparent PNG first, then an animated WebP, then text if the text should render above the images.
 
-Text sequence layers use `position='center'` by default, or `position='bottom'`
-for bottom placement. Pass `x` and `y` to place the text at an exact top-left
-pixel inside the transparent splash window. Pass `background_color` and
-`background_opacity` to paint a colored backing behind the text. Pass
-`shadow_color`, `shadow_opacity`, `shadow_x_offset`, and `shadow_y_offset` to
-paint a drop shadow with the text.
+Text sequence layers use `position='center'` by default, or `position='bottom'` for bottom placement. Pass `x` and `y` to place the text at an exact top-left pixel inside the transparent splash window. Pass `background_color` and `background_opacity` to paint a colored backing behind the text. Pass `shadow_color`, `shadow_opacity`, `shadow_x_offset`, and `shadow_y_offset` to paint a drop shadow with the text.
 
-Image layers fit inside the splash bounds by default so oversized PNG/WebP/GIF/APNG
-assets are not unexpectedly clipped. Pass `fit_to_parent=False` if you want native
-pixel sizing where an oversized layer can intentionally bleed outside the splash.
+Image layers fit inside the splash bounds by default so oversized PNG/WebP/GIF/APNG assets are not unexpectedly clipped. Pass `fit_to_parent=False` if you want native pixel sizing where an oversized layer can intentionally bleed outside the splash.
 
-Animated image layers and text sequence layers accept `loops=None` for forever or
-an integer for a finite number of loops. Any layer can be interrupted with
-`layer.interrupt()`; animated layers stop their timers, text layers stop the
-active effect, and static layers hide themselves.
+Animated image layers and text sequence layers accept `loops=None` for forever or an integer for a finite number of loops. Any layer can be interrupted with `layer.interrupt()`; animated layers stop their timers, text layers stop the active effect, and static layers hide themselves.
 
-Transparent window behavior can vary by operating system, display server, and
-window compositor. The package requests a translucent, frameless PySide6 window,
-but final blending is controlled by the host OS.
+Transparent window behavior can vary by operating system, display server, and window compositor. The package requests a translucent, frameless PySide6 window, but final blending is controlled by the host OS.
