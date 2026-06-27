@@ -18,6 +18,7 @@ image and typography layers while keeping startup work explicit.
    :caption: Composition
 
    layers-and-effects
+   asset-discovery
 
 .. toctree::
    :maxdepth: 2

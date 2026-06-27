@@ -7,12 +7,39 @@ import sys
 import threading
 import time
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
+try:
+    import PySide6  # noqa: F401
+except ModuleNotFoundError:
+    raise unittest.SkipTest('PySide6 is not installed.')
+
 from inspyre_splash import Splash, SplashExit
+from inspyre_splash.layers import TextSequenceLayer
+
+
+class ImmediateEffect:
+    """Test effect that displays text and immediately completes."""
+
+    def play(self, layer: TextSequenceLayer, text: str, finished_callback) -> None:
+        layer.prepare_label(text)
+        finished_callback()
+
+
+def process_until(splash: Splash, predicate: Callable[[], bool], timeout: float = 1.0) -> bool:
+    """Pump Qt events until predicate returns true or timeout expires."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        splash.app.processEvents()
+        if predicate():
+            return True
+        time.sleep(0.001)
+    splash.app.processEvents()
+    return predicate()
 
 
 class SplashContextManagerTests(unittest.TestCase):
@@ -102,6 +129,126 @@ class SplashContextManagerTests(unittest.TestCase):
 
             task.cancel(close=False)
             self.assertEqual(task.result(1.0), 'cancelled')
+
+    def test_invoke_schedules_worker_callback_on_main_thread(self) -> None:
+        called_on_main_thread: list[bool] = []
+        callback_ran = threading.Event()
+
+        with Splash(width=32, height=32) as splash:
+            def callback() -> None:
+                called_on_main_thread.append(threading.current_thread() is threading.main_thread())
+                callback_ran.set()
+
+            thread = threading.Thread(target=splash.invoke, args=(callback,))
+            thread.start()
+            thread.join()
+
+            self.assertTrue(process_until(splash, callback_ran.is_set))
+
+        self.assertEqual(called_on_main_thread, [True])
+
+    def test_set_status_from_worker_updates_managed_text_layer(self) -> None:
+        with Splash(width=64, height=64) as splash:
+            thread = threading.Thread(
+                target=splash.set_status,
+                args=('Reading config...',),
+                kwargs={'font_size': 12},
+            )
+            thread.start()
+            thread.join()
+
+            def status_updated() -> bool:
+                layer = splash._status_layer
+                return layer is not None and layer.label is not None and layer.label.text() == 'Reading config...'
+
+            self.assertTrue(process_until(splash, status_updated))
+
+    def test_add_text_without_effect_is_immediate_and_persistent(self) -> None:
+        with Splash(width=64, height=64) as splash:
+            layer = splash.add_text('Waiting for config', font_size=12)
+
+            self.assertIs(layer, splash.layers[-1])
+            self.assertIsNotNone(layer.label)
+            self.assertEqual(layer.label.text(), 'Waiting for config')
+            self.assertFalse(layer.label.isHidden())
+
+    def test_post_text_from_worker_adds_one_off_text_layer(self) -> None:
+        with Splash(width=64, height=64) as splash:
+            initial_layer_count = len(splash.layers)
+            thread = threading.Thread(
+                target=splash.post_text,
+                args=('Loaded config',),
+                kwargs={
+                    'font_size': 12,
+                    'x': 4,
+                    'y': 5,
+                },
+            )
+            thread.start()
+            thread.join()
+
+            self.assertTrue(
+                process_until(splash, lambda: len(splash.layers) == initial_layer_count + 1)
+            )
+            layer = splash.layers[-1]
+            self.assertEqual(getattr(layer, 'label').text(), 'Loaded config')
+
+    def test_add_text_from_worker_adds_one_off_text_layer(self) -> None:
+        with Splash(width=64, height=64) as splash:
+            initial_layer_count = len(splash.layers)
+            worker_return: list[object] = []
+
+            def add_text_from_worker() -> None:
+                worker_return.append(
+                    splash.add_text(
+                        'Peek-a-boo',
+                        font_size=12,
+                        position='center',
+                        color='#ff00aa',
+                    )
+                )
+
+            thread = threading.Thread(target=add_text_from_worker)
+            thread.start()
+            thread.join()
+
+            self.assertEqual(worker_return, [None])
+            self.assertTrue(
+                process_until(splash, lambda: len(splash.layers) == initial_layer_count + 1)
+            )
+            layer = splash.layers[-1]
+            self.assertEqual(getattr(layer, 'label').text(), 'Peek-a-boo')
+
+    def test_queue_text_from_worker_reuses_existing_animated_text_layer(self) -> None:
+        with Splash(width=64, height=64) as splash:
+            text_layer = splash.add_layer(TextSequenceLayer(entries=[], font_size=12))
+            initial_layer_count = len(splash.layers)
+            thread = threading.Thread(
+                target=splash.queue_text,
+                args=('Queued status update',),
+                kwargs={'effect': ImmediateEffect()},
+            )
+            thread.start()
+            thread.join()
+
+            def text_was_queued() -> bool:
+                return (
+                    isinstance(text_layer, TextSequenceLayer)
+                    and text_layer.label is not None
+                    and text_layer.label.text() == 'Queued status update'
+                )
+
+            self.assertTrue(process_until(splash, text_was_queued))
+            self.assertEqual(len(splash.layers), initial_layer_count)
+
+    def test_add_text_sequence_creates_queueable_animated_text_layer(self) -> None:
+        with Splash(width=64, height=64) as splash:
+            text_layer = splash.add_text_sequence(font_size=12)
+            splash.queue_text('Queued animation', layer=text_layer, effect=ImmediateEffect())
+
+            self.assertIs(text_layer, splash.layers[-1])
+            self.assertIsNotNone(text_layer.label)
+            self.assertEqual(text_layer.label.text(), 'Queued animation')
 
     def test_splash_cannot_be_created_from_worker_thread(self) -> None:
         error: dict[str, BaseException] = {}

@@ -99,9 +99,52 @@ class TextSequenceLayer(Layer):
         self.label = self.create_text_label(host)
         self.label.hide()
 
-    def add_entry(self, text: str, effect: object) -> None:
-        """Add a new entry to the sequence."""
+    def add_entry(self, text: str, effect: object, *, play: bool = False) -> None:
+        """Add a new entry to the sequence.
+
+        Pass ``play=True`` to start the newly added entry when the sequence is
+        idle. If the sequence is already playing, the entry is picked up when
+        the current effect finishes.
+        """
         self.entries.append((text, effect))
+        if play:
+            self.play_entry(len(self.entries) - 1)
+
+    def play_entry(self, index: int) -> None:
+        """Play a queued entry, or let the active sequence reach it naturally."""
+        if index < 0 or index >= len(self.entries):
+            raise IndexError(index)
+        if self._playing:
+            return
+        if self.widget is None:
+            return
+        self.current_index = index
+        self._completed_loops = 0
+        self._playing = True
+        self._play_current()
+
+    def queue_entry(self, text: str, effect: object) -> None:
+        """Append an entry and play it when the animated sequence is ready."""
+        self.add_entry(text, effect, play=True)
+
+    def set_text(self, text: str) -> None:
+        """Show text immediately without advancing the configured sequence."""
+        self._playing = False
+        self._stop_active_effect()
+        if text:
+            self.prepare_label(text)
+        else:
+            self.clear_text()
+
+    def clear_text(self) -> None:
+        """Hide the currently displayed text without deleting the layer."""
+        self._playing = False
+        self._stop_active_effect()
+        self.clear_effect_widgets()
+        if self.label is not None:
+            self.label.clear()
+            self.label.hide()
+            self.label.setGraphicsEffect(None)
 
     def clear_entries(self) -> None:
         """Clear all entries from the sequence."""

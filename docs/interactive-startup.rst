@@ -65,6 +65,58 @@ The returned :class:`inspyre_splash.SplashTask` exposes the worker state:
 - ``task.exception(timeout)`` returns the worker exception without raising it.
 - ``task.process_events()`` manually processes one Qt event pass from the main thread.
 
+Dynamic Text Updates
+--------------------
+
+Startup work runs on a worker thread, but Qt widgets must stay on the main
+thread. Use the splash's thread-safe text helpers from your worker instead of
+creating labels or adding layers directly.
+
+.. code-block:: python
+
+   from time import sleep
+
+
+   text_stream = splash.add_text_sequence(position='bottom', y_offset=-92)
+
+
+   def load_application(splash, text_stream, cancel_event):
+       splash.add_text(
+           'Peek-a-boo',
+           position='center',
+           font_size=48,
+           color='#7dd3fc',
+       )
+
+       splash.queue_text(
+           'Reading configuration...',
+           layer=text_stream,
+           effect={'type': 'typewriter', 'speed_ms': 28},
+       )
+       sleep(1)
+       splash.queue_text('Configuration ready', layer=text_stream, effect='fade_in')
+
+       splash.queue_text(
+           'Starting services...',
+           layer=text_stream,
+           effect={'type': 'fly_in', 'direction': 'bottom'},
+       )
+       sleep(1)
+       splash.queue_text('Services ready', layer=text_stream, effect='wipe_in')
+
+       splash.queue_text('Startup complete', layer=text_stream, effect='explode_in')
+       return 'loaded'
+
+
+   task = splash.start_until(load_application, splash, text_stream, cancel_kwarg='cancel_event')
+
+``add_text()`` adds an arbitrary one-off text layer. When called from worker
+code it schedules the layer onto the Qt thread and returns ``None``.
+``add_text_sequence()`` creates an empty animated text stream.
+``queue_text()`` appends animated messages to that stream, and is safe to call
+from worker code. If you omit ``layer=``, ``queue_text()`` reuses the first
+existing text sequence layer, including one loaded from ``splash.json``.
+
 Cooperative Cancellation
 ------------------------
 

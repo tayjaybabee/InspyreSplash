@@ -10,8 +10,36 @@ from pathlib import Path
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
+try:
+    import PySide6  # noqa: F401
+except ModuleNotFoundError:
+    raise unittest.SkipTest('PySide6 is not installed.')
+
 from inspyre_splash import Splash
 from inspyre_splash.layers import TextSequenceLayer
+
+
+class HoldEffect:
+    """Test effect that waits until the test explicitly finishes it."""
+
+    def __init__(self) -> None:
+        self.finished_callback = None
+
+    def play(self, layer: TextSequenceLayer, text: str, finished_callback) -> None:
+        layer.prepare_label(text)
+        self.finished_callback = finished_callback
+
+    def finish(self) -> None:
+        if self.finished_callback is not None:
+            self.finished_callback()
+
+
+class ImmediateEffect:
+    """Test effect that displays text and immediately completes."""
+
+    def play(self, layer: TextSequenceLayer, text: str, finished_callback) -> None:
+        layer.prepare_label(text)
+        finished_callback()
 
 
 class TextSequenceLayerTests(unittest.TestCase):
@@ -67,6 +95,36 @@ class TextSequenceLayerTests(unittest.TestCase):
     def test_shadow_color_must_be_valid(self) -> None:
         with self.assertRaisesRegex(ValueError, 'Invalid shadow_color'):
             TextSequenceLayer(entries=[], shadow_color='not-a-color')
+
+    def test_queue_entry_starts_new_text_when_sequence_is_idle(self) -> None:
+        with Splash(width=320, height=240) as splash:
+            layer = TextSequenceLayer(entries=[('Original', ImmediateEffect())])
+            layer.attach(splash.widget)
+            layer.resize(splash.widget.width(), splash.widget.height())
+
+            layer.queue_entry('Queued later', ImmediateEffect())
+
+        self.assertIsNotNone(layer.label)
+        self.assertEqual(layer.label.text(), 'Queued later')
+
+    def test_queue_entry_added_while_playing_runs_after_current_effect(self) -> None:
+        first_effect = HoldEffect()
+        second_effect = HoldEffect()
+
+        with Splash(width=320, height=240) as splash:
+            layer = TextSequenceLayer(entries=[('First', first_effect)])
+            layer.attach(splash.widget)
+            layer.resize(splash.widget.width(), splash.widget.height())
+            layer.start()
+
+            layer.queue_entry('Second', second_effect)
+            self.assertIsNotNone(layer.label)
+            self.assertEqual(layer.label.text(), 'First')
+
+            first_effect.finish()
+
+        self.assertIsNotNone(layer.label)
+        self.assertEqual(layer.label.text(), 'Second')
 
 
 if __name__ == '__main__':

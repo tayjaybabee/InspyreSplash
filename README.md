@@ -162,6 +162,107 @@ with Splash(width=700, height=700) as splash:
 
 Use `leave()` from normal Python control flow. Use `exit()` from Qt callbacks, because exceptions raised inside Qt callbacks do not reliably unwind the Python context manager.
 
+## Package Asset Discovery
+
+Host applications can keep splash assets beside their own package and let `inspyre-splash` discover them. Discovery is on by default for the helper calls, but it can be disabled per call, globally, or with the `INSPYRE_SPLASH_AUTO_DISCOVERY=0` environment variable.
+
+Supported package-side layouts:
+
+```text
+your_app/
+  splash.json
+  splash/
+    intro/
+      splash.json
+      transparent_splash.webp
+      glow.png
+    updater/
+      splash.json
+      updater.webp
+  assets/
+    splashes/
+      release/
+        inspyre-splash.json
+        release.webp
+```
+
+The same layouts are supported below `PlatformDirs(appname='your_app').user_data_path`, which lets users or installers override bundled splash assets without writing inside the package directory.
+
+From inside the host package, call `auto_splash()` without arguments and it will infer the calling package:
+
+```python
+from inspyre_splash import auto_splash
+
+
+def launch():
+    splash = auto_splash(name='intro')
+    if splash is None:
+        return load_application()
+
+    main_window = splash.run_until(load_application)
+    splash.finish(main_window)
+    splash.run()
+```
+
+You can also be explicit, which is nicer for tests and command-line entry points:
+
+```python
+from inspyre_splash import auto_splash, configure_auto_discovery
+
+configure_auto_discovery(True)
+splash = auto_splash('your_app', enabled=True)
+```
+
+A splash JSON definition can describe window options and ordered layers:
+
+```json
+{
+  "name": "intro",
+  "splash": {
+    "width": 700,
+    "height": 700,
+    "transparent": true,
+    "stay_on_top": true
+  },
+  "layers": [
+    {
+      "type": "image",
+      "path": "glow.png",
+      "scale": 1.15,
+      "position": "center"
+    },
+    {
+      "type": "animated_image",
+      "path": "transparent_splash.webp",
+      "loops": null,
+      "scale": 1.0,
+      "position": "center"
+    },
+    {
+      "type": "text_sequence",
+      "font_family": "Segoe UI",
+      "font_size": 34,
+      "color": "#ffffff",
+      "x": 70,
+      "y": 565,
+      "background_color": "#111827",
+      "background_opacity": 0.62,
+      "shadow_color": "#000000",
+      "shadow_opacity": 0.7,
+      "loops": null,
+      "entries": [
+        {"text": "TAYLOR SUITE", "effect": "wipe_in"},
+        {"text": "Loading modules...", "effect": {"type": "fly_in", "direction": "bottom"}},
+        {"text": "Almost there...", "effect": {"type": "typewriter", "speed_ms": 42}},
+        {"text": "READY", "effect": "explode_in"}
+      ]
+    }
+  ]
+}
+```
+
+Layer paths and custom font paths are resolved relative to the folder containing the JSON file, so every animation can be a self-contained folder.
+
 ## Layered Typography Example
 
 ```python

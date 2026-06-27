@@ -7,6 +7,7 @@ import threading
 import time
 from collections.abc import Callable
 from types import TracebackType
+from typing import Any
 from typing import TYPE_CHECKING
 from typing import Generic
 from typing import Self
@@ -17,10 +18,11 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication, QWidget
 
 if TYPE_CHECKING:
-    from inspyre_splash.layers import Layer
+    from inspyre_splash.layers import Layer, TextSequenceLayer
 
 T = TypeVar('T')
 _EVENT_TYPE = type(threading.Event())
+_TextEffect = object | str | dict[str, object] | None
 
 
 _MAIN_THREAD_HELP = (
@@ -35,6 +37,39 @@ _START_UNTIL_RUN_HELP = (
     'after it, because run() blocks the prompt. In IPython or ptipython, let '
     'the Qt input hook process events, or call task.process_events() manually.'
 )
+
+_DEFAULT_STATUS_TEXT_OPTIONS: dict[str, object] = {
+    'font_size': 24,
+    'color': '#ffffff',
+    'position': 'bottom',
+    'y_offset': -24,
+    'background_color': '#111827',
+    'background_opacity': 0.64,
+    'shadow_color': '#000000',
+    'shadow_opacity': 0.7,
+}
+
+_DEFAULT_ANIMATED_TEXT_OPTIONS: dict[str, object] = {
+    'font_size': 28,
+    'color': '#ffffff',
+    'position': 'bottom',
+    'y_offset': -72,
+    'background_color': '#111827',
+    'background_opacity': 0.64,
+    'shadow_color': '#000000',
+    'shadow_opacity': 0.7,
+}
+
+_DEFAULT_POST_TEXT_OPTIONS: dict[str, object] = {
+    'font_size': 22,
+    'color': '#ffffff',
+    'position': 'bottom',
+    'y_offset': -72,
+    'background_color': '#111827',
+    'background_opacity': 0.58,
+    'shadow_color': '#000000',
+    'shadow_opacity': 0.65,
+}
 
 
 class SplashExit(Exception):
@@ -171,7 +206,16 @@ class Splash:
         self._signals.callback_requested.connect(_invoke_callback)
         self._run_until_threads: list[threading.Thread] = []
         self._nonblocking_until_threads: list[threading.Thread] = []
+        self._status_layer: TextSequenceLayer | None = None
+        self._animated_text_layer: TextSequenceLayer | None = None
         self._center_on_primary_screen()
+
+    def __repr__(self) -> str:
+        """Return a compact representation for interactive sessions."""
+        width = self.widget.width()
+        height = self.widget.height()
+        layer_count = len(self.layers)
+        return f'{type(self).__name__}(width={width}, height={height}, layers={layer_count})'
 
     def __enter__(self) -> Self:
         """Return the splash for use as a cleanup context manager."""
@@ -196,6 +240,130 @@ class Splash:
         layer.show()
         layer.raise_()
         return layer
+
+    def invoke(self, callback: Callable[..., object], *args: object, **kwargs: object) -> None:
+        """Run ``callback`` on the Qt thread, scheduling it when called from a worker.
+
+        This is the low-level bridge for background work that needs to update
+        splash UI safely. The callback is called immediately when already on the
+        Qt thread; otherwise it is queued through Qt's signal system.
+        """
+        if not callable(callback):
+            msg = 'Splash.invoke() expected a callable.'
+            raise TypeError(msg)
+
+        def run_callback() -> None:
+            callback(*args, **kwargs)
+
+        if self._on_qt_thread():
+            run_callback()
+        else:
+            self._signals.callback_requested.emit(run_callback)
+
+    def set_status(self, text: str, **layer_options: object) -> None:
+        """Set a reusable status line from the Qt thread or a worker thread.
+
+        The first call creates a managed text layer. Later calls update that
+        same layer in place, which keeps startup workers from piling up status
+        widgets while progress messages change.
+        """
+        if not self._on_qt_thread():
+            self.invoke(self.set_status, text, **layer_options)
+            return
+
+        layer = self._ensure_status_layer(**layer_options)
+        layer.set_text(text)
+
+    def clear_status(self) -> None:
+        """Hide the managed status line from the Qt thread or a worker thread."""
+        if not self._on_qt_thread():
+            self.invoke(self.clear_status)
+            return
+
+        if self._status_layer is not None:
+            self._status_layer.clear_text()
+
+    def queue_text(
+        self,
+        text: str,
+        *,
+        effect: _TextEffect = None,
+        layer: TextSequenceLayer | None = None,
+        **layer_options: object,
+    ) -> None:
+        """Append text to an animated text sequence from any thread.
+
+        The text is added to ``layer`` when one is provided. Otherwise the
+        splash reuses the first existing :class:`TextSequenceLayer`, including
+        one loaded from ``splash.json``. If no text sequence exists yet, a
+        managed sequence layer is created from ``layer_options``.
+        """
+        if not self._on_qt_thread():
+            self.invoke(self.queue_text, text, effect=effect, layer=layer, **layer_options)
+            return
+
+        target = layer or self._ensure_animated_text_layer(**layer_options)
+        target.queue_entry(text, _coerce_text_effect(effect))
+
+    def add_text_sequence(self, **layer_options: object) -> TextSequenceLayer:
+        """Add an empty animated text sequence layer and return it.
+
+        Use this when startup work should append arbitrary animated messages to
+        a dedicated text stream with :meth:`queue_text`.
+        """
+        _require_main_thread('Splash.add_text_sequence() must be called on the main thread.')
+
+        from inspyre_splash.layers import TextSequenceLayer
+
+        options = _text_layer_options(_DEFAULT_ANIMATED_TEXT_OPTIONS, layer_options)
+        layer = TextSequenceLayer(entries=[], **options)
+        self.add_layer(layer)
+        self._animated_text_layer = layer
+        return layer
+
+    def add_text(
+        self,
+        text: str,
+        *,
+        effect: _TextEffect = None,
+        **layer_options: object,
+    ) -> TextSequenceLayer | None:
+        """Add a one-off text layer.
+
+        When ``effect`` is omitted, the text is displayed immediately and stays
+        visible until the layer is interrupted or the splash closes. Pass an
+        effect name, effect object, or effect definition dictionary to animate
+        the text instead.
+
+        The created layer is returned when called on the Qt thread. Calls from
+        background worker functions are queued onto the Qt thread and return
+        ``None`` because the layer is created asynchronously.
+        """
+        if not self._on_qt_thread():
+            self.invoke(self.add_text, text, effect=effect, **layer_options)
+            return None
+
+        from inspyre_splash.layers import TextSequenceLayer
+
+        options = _text_layer_options(_DEFAULT_POST_TEXT_OPTIONS, layer_options)
+        if effect is None:
+            layer = TextSequenceLayer(entries=[], **options)
+            self.add_layer(layer)
+            layer.set_text(text)
+            return layer
+
+        layer = TextSequenceLayer(entries=[(text, _coerce_text_effect(effect))], **options)
+        return self.add_layer(layer)
+
+    def post_text(
+        self,
+        text: str,
+        *,
+        effect: _TextEffect = None,
+        **layer_options: object,
+    ) -> None:
+        """Queue a one-off text layer from the Qt thread or a worker thread."""
+        self.invoke(self.add_text, text, effect=effect, **layer_options)
 
     def show(self) -> None:
         """Show the splash widget."""
@@ -394,10 +562,38 @@ class Splash:
             main_window.activateWindow()
 
     def _close_threadsafe(self) -> None:
-        if QThread.currentThread() == self.app.thread():
+        if self._on_qt_thread():
             self.close()
         else:
             self._signals.close_requested.emit()
+
+    def _ensure_status_layer(self, **layer_options: object) -> TextSequenceLayer:
+        if self._status_layer is not None:
+            return self._status_layer
+
+        from inspyre_splash.layers import TextSequenceLayer
+
+        options = _text_layer_options(_DEFAULT_STATUS_TEXT_OPTIONS, layer_options)
+        layer = TextSequenceLayer(entries=[], **options)
+        self.add_layer(layer)
+        self._status_layer = layer
+        return layer
+
+    def _ensure_animated_text_layer(self, **layer_options: object) -> TextSequenceLayer:
+        if self._animated_text_layer is not None:
+            return self._animated_text_layer
+
+        from inspyre_splash.layers import TextSequenceLayer
+
+        for layer in reversed(self.layers):
+            if isinstance(layer, TextSequenceLayer):
+                self._animated_text_layer = layer
+                return layer
+
+        return self.add_text_sequence(**layer_options)
+
+    def _on_qt_thread(self) -> bool:
+        return QThread.currentThread() == self.app.thread()
 
     def _center_on_primary_screen(self) -> None:
         screen = QGuiApplication.primaryScreen()
@@ -411,6 +607,72 @@ class Splash:
 
 def _invoke_callback(callback: Callable[[], None]) -> None:
     callback()
+
+
+def _text_layer_options(
+    defaults: dict[str, object],
+    overrides: dict[str, object],
+) -> dict[str, Any]:
+    options = dict(defaults)
+    options.update(overrides)
+    options.pop('entries', None)
+    return options
+
+
+def _coerce_text_effect(effect: _TextEffect) -> object:
+    if effect is None:
+        from inspyre_splash.effects import FadeIn
+
+        return FadeIn(duration_ms=220, hold_ms=0)
+
+    if isinstance(effect, str):
+        return _build_named_text_effect(effect)
+
+    if isinstance(effect, dict):
+        raw_effect_type = effect.get('type') or effect.get('name')
+        kwargs = {key: value for key, value in effect.items() if key not in {'type', 'name'}}
+        return _build_named_text_effect(raw_effect_type, **kwargs)
+
+    if getattr(effect, 'play', None) is None:
+        msg = f'Text effect must provide play(layer, text, finished_callback): {effect!r}'
+        raise TypeError(msg)
+    return effect
+
+
+def _build_named_text_effect(raw_effect_type: object, **kwargs: object) -> object:
+    if not isinstance(raw_effect_type, str):
+        msg = f'Text effect requires a string type: {raw_effect_type!r}'
+        raise ValueError(msg)
+
+    normalized = raw_effect_type.strip().lower().replace('-', '_')
+    aliases = {
+        'explode': 'explode_in',
+        'explode_in': 'explode_in',
+        'fade': 'fade_in',
+        'fade_in': 'fade_in',
+        'fly': 'fly_in',
+        'fly_in': 'fly_in',
+        'type': 'typewriter',
+        'typewriter': 'typewriter',
+        'wipe': 'wipe_in',
+        'wipe_in': 'wipe_in',
+    }
+    try:
+        effect_type = aliases[normalized]
+    except KeyError as exc:
+        msg = f'Unsupported text effect type: {raw_effect_type!r}'
+        raise ValueError(msg) from exc
+
+    from inspyre_splash.effects import ExplodeIn, FadeIn, FlyIn, Typewriter, WipeIn
+
+    effect_classes = {
+        'explode_in': ExplodeIn,
+        'fade_in': FadeIn,
+        'fly_in': FlyIn,
+        'typewriter': Typewriter,
+        'wipe_in': WipeIn,
+    }
+    return effect_classes[effect_type](**kwargs)
 
 
 def _find_cancel_event(args: tuple[object, ...], kwargs: dict[str, object]) -> threading.Event | None:

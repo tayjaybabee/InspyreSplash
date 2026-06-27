@@ -11,6 +11,17 @@ Public exports:
 - :class:`inspyre_splash.splash.Splash`
 - :class:`inspyre_splash.splash.SplashExit`
 - :class:`inspyre_splash.splash.SplashTask`
+- :class:`inspyre_splash.assets.SplashDefinition`
+- :func:`inspyre_splash.assets.auto_splash`
+- :func:`inspyre_splash.assets.discover_splash_definitions`
+
+
+Asset Discovery
+---------------
+
+.. automodule:: inspyre_splash.assets
+   :members:
+   :show-inheritance:
 
 Splash Runtime
 --------------
